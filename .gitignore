@@ -1,3 +1,5 @@
 .env
-/uploads
+/storage
 __pycache__/
+.venv
+/__pycache__/

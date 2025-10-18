@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import UploadFile, HTTPException, status
 from config import settings
 from models.schemas import DocumentListItem, DocumentUploadResponse
+from services.background_tasks import task_manager
 
 
 class DocumentService:
@@ -27,6 +28,25 @@ class DocumentService:
     def _save_metadata(self, metadata: dict) -> None:
         """Save document metadata to file"""
         self.metadata_file.write_text(json.dumps(metadata, indent=2, default=str))
+    
+    async def update_document_metadata(
+        self, 
+        doc_id: str, 
+        is_embedded: bool = None,
+        markdown_path: str = None,
+        error: str = None
+    ) -> None:
+        """Update document metadata after processing"""
+        metadata = self._load_metadata()
+        if doc_id in metadata:
+            if is_embedded is not None:
+                metadata[doc_id]["is_embedded"] = is_embedded
+                metadata[doc_id]["processing_status"] = "completed" if is_embedded else "failed"
+            if markdown_path:
+                metadata[doc_id]["markdown_path"] = markdown_path
+            if error:
+                metadata[doc_id]["error"] = error
+            self._save_metadata(metadata)
     
     def _validate_file(self, file: UploadFile) -> None:
         """Validate uploaded file"""
@@ -75,9 +95,20 @@ class DocumentService:
             "size": len(content),
             "content_type": file.content_type or "application/octet-stream",
             "path": str(file_path),
-            "upload_date": upload_date.isoformat()
+            "upload_date": upload_date.isoformat(),
+            "is_embedded": False,
+            "processing_status": "pending"
         }
         self._save_metadata(metadata)
+        
+        # Schedule background processing for PDFs
+        if file_ext.lower() == ".pdf":
+            task_manager.schedule_document_processing(
+                file_path,
+                doc_id,
+                metadata[doc_id],
+                self.update_document_metadata
+            )
         
         return DocumentUploadResponse(
             id=doc_id,
@@ -85,7 +116,9 @@ class DocumentService:
             size=len(content),
             content_type=file.content_type or "application/octet-stream",
             path=str(file_path),
-            upload_date=upload_date
+            upload_date=upload_date,
+            is_embedded=False,
+            processing_status="pending" if file_ext.lower() == ".pdf" else "not_applicable"
         )
     
     def list_documents(self, page: int = 1, page_size: int = 20) -> tuple[list[DocumentListItem], int]:
@@ -97,7 +130,9 @@ class DocumentService:
                 filename=doc["filename"],
                 size=doc["size"],
                 content_type=doc["content_type"],
-                upload_date=datetime.fromisoformat(doc["upload_date"])
+                upload_date=datetime.fromisoformat(doc["upload_date"]),
+                is_embedded=doc.get("is_embedded", False),
+                processing_status=doc.get("processing_status", "pending")
             )
             for doc in metadata.values()
         ]

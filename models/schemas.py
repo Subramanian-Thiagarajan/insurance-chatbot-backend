@@ -21,6 +21,9 @@ class DocumentUploadResponse(DocumentMetadata):
     id: str
     upload_date: datetime
     path: str
+    is_embedded: bool = False
+    processing_status: str = "pending"
+    
     model_config = {"from_attributes": True}
 
 
@@ -28,6 +31,9 @@ class DocumentListItem(DocumentMetadata):
     """Document item in list response"""
     id: str
     upload_date: datetime
+    is_embedded: bool = False
+    processing_status: str = "pending"
+    
     model_config = {"from_attributes": True}
 
 
